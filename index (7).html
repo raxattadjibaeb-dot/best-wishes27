@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Новогодний подарок</title>
+<meta name="claude:search" content="Интерактивная новогодняя открытка на русском. По нажатию на подарок из светящихся частиц собирается ёлка и появляется поздравление. New Year greeting card with an animated particle Christmas tree.">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#0b0610;color:#fff;font-family:Georgia,"Times New Roman",serif}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+#code{position:fixed;left:14px;top:14px;margin:0;font:9px/1.5 ui-monospace,Menlo,monospace;color:#d9c6d6;white-space:pre;pointer-events:none}
+#msg{position:fixed;left:0;right:0;bottom:2vh;text-align:center;padding:0 20px;opacity:0;transform:translateY(16px);transition:1.2s;pointer-events:none}
+#msg.on{opacity:1;transform:none}
+h1{margin:0;font-style:italic;font-weight:400;font-size:min(8.4vw,44px);color:#f3f7ff;text-shadow:0 0 10px #d9eaff,0 0 24px #a9cfff,0 0 42px #8cbcff}
+#to{margin:8px 0;font-size:18px}
+p{margin:6px auto;max-width:420px;font-size:14px;line-height:1.45;color:#eadcea}
+button{font:inherit;cursor:pointer}
+#open{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:240px;background:none;border:0;color:#fff;font-size:17px;text-align:center;transition:opacity .5s .5s}
+#open svg{display:block;width:150px;margin:0 auto 14px;overflow:visible;filter:drop-shadow(0 0 22px #ffd9ea);animation:b 1.6s ease-in-out infinite}
+#lid{transition:.55s;transform-origin:20px 50px}
+#open.go{opacity:0;pointer-events:none}
+#open.go #lid{transform:translateY(-34px) rotate(-14deg)}
+@keyframes b{50%{transform:translateY(-10px)}}
+#again{position:fixed;right:12px;top:12px;display:none;background:#ffffff18;border:1px solid #ffffff40;color:#fff;border-radius:20px;padding:6px 14px;font-size:14px}
+#musicBtn{position:fixed;z-index:3;right:12px;top:52px;display:none;background:#ffffff18;border:1px solid #ffffff40;color:#fff;border-radius:20px;padding:6px 14px;font-size:14px}
+#msg p span{opacity:0;display:inline-block}
+#msg.on p span{opacity:1;transition:opacity .7s var(--d),transform .7s var(--d)}
+#msg p span{transform:translateY(8px)}
+#msg.on p span{transform:none}
+#code{transition:opacity 1s}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<pre id="code"></pre>
+<button id="open"><svg viewBox="0 0 120 120" aria-hidden="true"><rect x="20" y="58" width="80" height="54" rx="5" fill="#fff4f8"/><rect x="53" y="58" width="14" height="54" fill="#ffc2d9"/><g id="lid"><rect x="14" y="42" width="92" height="19" rx="5" fill="#fff"/><rect x="53" y="42" width="14" height="19" fill="#ffc2d9"/><path d="M60 42C40 12 20 34 60 42C100 34 80 12 60 42Z" fill="none" stroke="#ffd3e4" stroke-width="6"/></g></svg>Нажми, тут подарок для тебя ✨</button>
+<button id="again">↻ Ещё раз</button>
+<button id="musicBtn" aria-pressed="false"><span id="musicIcon">🔇</span> Музыка</button>
+<div id="msg">
+<h1>С Новым годом!</h1>
+<div id="to"></div>
+<p>Пусть 2027-й будет твоим годом: яркие эмоции, смелые мечты, свои люди рядом и поводы улыбаться каждый день. Пусть новый год принесёт тебе счастье, процветание, крепкое здоровье и душевное спокойствие. Пусть сбываются твои мечты, а перед тобой открываются прекрасные возможности. И самое главное: пусть ты и твои близкие всегда будете здоровы и в безопасности. ❤️</p>
+</div>
+<canvas id="fw" aria-hidden="true" style="pointer-events:none"></canvas>
+<script>
+const FW=(()=>{const F=document.getElementById('fw'),f=F.getContext('2d'),R=Math.random;let W,H,rk=[],sp=[],num=[],conf=[],timers=[],on=false,ac;
+function size(){const d=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;F.width=W*d;F.height=H*d;f.setTransform(d,0,0,d,0,0)}size();addEventListener('resize',size);
+const cols=['#ffd1e6','#dceaff','#8fe3ff','#c7f0ff','#e5d5ff','#ffffff'];
+function sound(){try{ac??=new AudioContext();ac.resume()}catch(e){}}
+function noiseBurst(duration,cutoff,volume,delay=0,decay=5){
+ if(!ac)return;
+ const n=Math.max(1,(ac.sampleRate*duration)|0),b=ac.createBuffer(1,n,ac.sampleRate),d=b.getChannelData(0);
+ for(let i=0;i<n;i++)d[i]=(R()*2-1)*Math.pow(1-i/n,decay);
+ const src=ac.createBufferSource(),filter=ac.createBiquadFilter(),gain=ac.createGain();
+ src.buffer=b;filter.type='lowpass';filter.frequency.setValueAtTime(cutoff,ac.currentTime+delay);
+ gain.gain.setValueAtTime(.0001,ac.currentTime+delay);gain.gain.exponentialRampToValueAtTime(Math.max(.0002,volume),ac.currentTime+delay+.012);
+ gain.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+delay+duration);
+ src.connect(filter).connect(gain).connect(ac.destination);src.start(ac.currentTime+delay);
+}
+function bang(dur=1.4,hz=1800,v=.45){
+ if(!ac)return;
+ const now=ac.currentTime,osc=ac.createOscillator(),og=ac.createGain();
+ osc.type='sine';osc.frequency.setValueAtTime(92,now);osc.frequency.exponentialRampToValueAtTime(38,now+Math.min(.8,dur));
+ og.gain.setValueAtTime(.0001,now);og.gain.exponentialRampToValueAtTime(v*.55,now+.018);og.gain.exponentialRampToValueAtTime(.0001,now+dur);
+ osc.connect(og).connect(ac.destination);osc.start(now);osc.stop(now+dur+.03);
+ noiseBurst(.32,hz,v*.62,0,3.2);
+ noiseBurst(.85,Math.max(900,hz*.72),v*.2,.08,4.5);
+ for(let i=0;i<9;i++)noiseBurst(.035+Math.random()*.07,2400+Math.random()*4200,v*(.035+Math.random()*.035),.12+Math.random()*.8,2);
+}
+function launchSound(){
+ if(!ac)return;
+ const now=ac.currentTime,osc=ac.createOscillator(),gain=ac.createGain(),filter=ac.createBiquadFilter();
+ osc.type='sawtooth';osc.frequency.setValueAtTime(180,now);osc.frequency.exponentialRampToValueAtTime(950+Math.random()*450,now+.55);
+ filter.type='lowpass';filter.frequency.setValueAtTime(700,now);filter.frequency.linearRampToValueAtTime(2600,now+.5);
+ gain.gain.setValueAtTime(.0001,now);gain.gain.exponentialRampToValueAtTime(.045,now+.08);gain.gain.exponentialRampToValueAtTime(.0001,now+.58);
+ osc.connect(filter).connect(gain).connect(ac.destination);osc.start(now);osc.stop(now+.6);
+ noiseBurst(.22,1800,.035,.02,3);
+}
+/* 10 түрлі салют */
+const TYPES=['peony','willow','ring','heart','double','star','spiral','palm','crossette','crackle'];
+let turn=0;
+function launch(type,x=W*(.15+R()*.7),y=H*(.1+R()*.35)){launchSound();rk.push({x,y:H,vy:-Math.sqrt(.26*Math.max(40,H-y)),type:type||TYPES[turn++%TYPES.length]})}
+function add(x,y,vx,vy,c,d,g,tw,w){const p={x,y,vx,vy,c,l:1,d,g,tw,w};sp.push(p);return p}
+function explode(r){const k=Math.min(W,460)/400,{x,y,type}=r,T=6.283,rot=R()*T;bang(1.65,1250,.62);
+const go=(a,v,c,d,g,tw,w)=>add(x,y,Math.cos(a)*v*k,Math.sin(a)*v*k,c,d,g,tw,w);
+switch(type){
+case'peony':for(let i=0;i<150;i++)go(R()*T,Math.sqrt(1-R()**2)*6,i%6?'#ff6fae':'#fff',.011+R()*.006,.035);break;
+case'willow':for(let i=0;i<120;i++)go(R()*T,Math.sqrt(1-R()**2)*4,'#ffc85a',.0055+R()*.002,.045,true,1.6);break;
+case'ring':for(let i=0;i<80;i++){const a=i/80*T,px=Math.cos(a)*5.5,py=Math.sin(a)*1.8;
+ add(x,y,(px*Math.cos(rot)-py*Math.sin(rot))*k,(px*Math.sin(rot)+py*Math.cos(rot))*k,'#5fe6ff',.012,.012)}break;
+case'heart':for(let i=0;i<100;i++){const t=i/100*T;add(x,y,16*Math.sin(t)**3*.3*k,-(13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t))*.3*k,'#ff3d5e',.009,.012,false,3.4)}break;
+case'double':for(let i=0;i<80;i++)go(i/80*T,6,'#4d8dff',.012,.025);for(let i=0;i<45;i++)go(i/45*T,2.6,'#ffe45c',.011,.02,false,3.4);break;
+case'star':{const pts=[...Array(10)].map((_,i)=>{const a=rot+i*T/10,m=i%2?2.4:6;return[Math.cos(a)*m,Math.sin(a)*m]});
+ for(let i=0;i<10;i++){const A=pts[i],B=pts[(i+1)%10];for(let j=0;j<12;j++){const q=j/12;add(x,y,(A[0]+(B[0]-A[0])*q)*k,(A[1]+(B[1]-A[1])*q)*k,'#ffe27a',.01,.01,false,3)}}break}
+case'spiral':for(let arm=0;arm<5;arm++)for(let j=0;j<26;j++)go(rot+arm*T/5+j*.09,1+j*.21,['#b98cff','#ff8ae2','#7ee8ff','#fff','#d9b3ff'][arm],.011,.008,false,3);break;
+case'palm':for(let arm=0;arm<7;arm++){const a=rot+arm*T/7;for(let j=0;j<16;j++)go(a+(R()-.5)*.06,2+j*.3,j>12?'#fff2a8':'#52e07c',.008,.075,false,4.2)}break;
+case'crossette':for(let i=0;i<20;i++)go(rot+i*T/20,4+(i%2)*1.4,'#ff9a3c',.01,.02,false,4).split=true;break;
+case'crackle':for(let i=0;i<110;i++)go(R()*T,Math.sqrt(R())*5,'#9a8560',.008+R()*.004,.02,false,1.2).crack=true;break;
+}}
+function year(){const o=document.createElement('canvas');o.width=W;o.height=H;const q=o.getContext('2d'),fs=Math.min(W*.32,H*.2,170);q.font='italic bold '+fs+'px Georgia,serif';q.textAlign='center';q.textBaseline='middle';q.fillStyle='#f3f7ff';q.shadowColor='#b9d8ff';q.shadowBlur=24;q.fillText('2027',W/2,H*.3);
+const d=q.getImageData(0,0,W,H).data,st=Math.max(3,Math.round(fs/30));num=[];for(let y=0;y<H;y+=st)for(let x=0;x<W;x+=st)if(d[(y*W+x)*4+3]>128){const a=R()*6.283,v=R()*Math.max(W,H)*.6;num.push({x:x,y:y,sx:W/2+Math.cos(a)*v,sy:H*.3+Math.sin(a)*v,tx:x,ty:y,s:st*.75,p:R()*7,t0:performance.now()})}
+bang(1.5,900,.4);timers.push(setTimeout(()=>{for(const p of num)if(R()<.5)add(p.x,p.y,(R()-.5)*4,(R()-.5)*4,'#ffd36b',.012,.04,true);num=[]},5000))}
+const at=(ms,fn)=>timers.push(setTimeout(fn,ms));
+function start(){if(on)return;on=true;
+turn=0;TYPES.forEach((t,i)=>at(i*800,()=>launch(t,W*(i%2?.7:.3),H*(.16+(i%3)*.08))));
+at(9000,year);
+for(let i=0;i<14;i++)at(14800+i*170,()=>launch());
+at(16000,()=>{for(let i=0;i<160;i++)conf.push({x:R()*W,y:-R()*H,v:1+R()*2,w:4+R()*6,c:cols[R()*5|0],p:R()*7})});
+(function more(n){at(18500+n*1600,()=>{launch();if(n<40)more(n+1)})})(0)}
+function stop(){on=false;timers.forEach(clearTimeout);timers=[];rk=[];sp=[];num=[];conf=[]}
+addEventListener('pointerdown',e=>{if(on&&!e.target.closest('button')){sound();launch(null,e.clientX,Math.min(e.clientY,H*.75))}});
+(function frame(now){f.globalCompositeOperation='destination-out';f.fillStyle='rgba(0,0,0,.2)';f.fillRect(0,0,W,H);f.globalCompositeOperation='lighter';f.lineCap='round';
+for(const r of rk){const o=r.y;r.y+=r.vy;r.vy+=.13;f.globalAlpha=1;f.strokeStyle='#ffe4c0';f.lineWidth=2.4;f.beginPath();f.moveTo(r.x,o);f.lineTo(r.x+(R()-.5),r.y);f.stroke();if(r.vy>=-.5){r.done=1;explode(r)}}rk=rk.filter(r=>!r.done);
+const born=[];
+for(const p of sp){
+ if(p.split&&p.l<.68){p.split=false;p.l=0;for(let i=0;i<4;i++){const a=Math.atan2(p.vy,p.vx)+.785+i*1.571;born.push({x:p.x,y:p.y,vx:Math.cos(a)*2.6,vy:Math.sin(a)*2.6,c:i%2?'#fff':'#ffb36b',l:1,d:.028,g:.02,w:2.4})}continue}
+ if(p.crack&&p.l<.55&&R()<.035){p.l=0;f.globalAlpha=1;f.fillStyle='#fff';f.fillRect(p.x-3,p.y-3,6,6);for(let i=0;i<4;i++)born.push({x:p.x,y:p.y,vx:(R()-.5)*5,vy:(R()-.5)*5,c:'#fff7d0',l:1,d:.09,g:0,w:1.5});continue}
+ const x=p.x,y=p.y;p.x+=p.vx;p.y+=p.vy;p.vx*=.965;p.vy=p.vy*.965+p.g;p.l-=p.d;f.globalAlpha=Math.max(0,Math.min(1,p.l*1.5))*(p.tw&&p.l<.5?R():1);f.strokeStyle=p.c;f.lineWidth=p.w||2.4;f.beginPath();f.moveTo(x,y);f.lineTo(p.x,p.y);f.stroke()}sp=sp.filter(p=>p.l>0).concat(born);
+if(num.length){const gr=f.createRadialGradient(W/2,H*.3,0,W/2,H*.3,W*.6);gr.addColorStop(0,'rgba(11,6,16,.85)');gr.addColorStop(1,'rgba(11,6,16,0)');f.globalCompositeOperation='source-over';f.globalAlpha=1;f.fillStyle=gr;f.fillRect(0,0,W,H)}
+for(const p of num){const k=1-Math.pow(1-Math.min(1,(performance.now()-p.t0)/1500),3);p.x=p.sx+(p.tx-p.sx)*k;p.y=p.sy+(p.ty-p.sy)*k;f.globalAlpha=.6+.4*Math.sin((now||0)/180+p.p);f.fillStyle=p.p<4.5?'#dceaff':'#ffffff';f.fillRect(p.x,p.y,p.s,p.s)}
+f.globalCompositeOperation='source-over';f.globalAlpha=.9;for(const p of conf){p.y+=p.v;p.p+=.08;f.fillStyle=p.c;f.fillRect(p.x+Math.sin(p.p)*14,p.y,p.w*Math.abs(Math.cos(p.p)),p.w*.6)}conf=conf.filter(p=>p.y<H);f.globalAlpha=1;
+requestAnimationFrame(frame)})();
+return{start,stop,sound}})();
+</script>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d'),$=id=>document.getElementById(id);
+let W,H,cx,top_,base,R;
+function size(){const d=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;c.width=W*d;c.height=H*d;x.setTransform(d,0,0,d,0,0);
+cx=W/2;top_=Math.max(H*.11,88);base=H-$('msg').offsetHeight-H*.02-48;R=Math.min(W*.42,(base-top_)*.6)}
+addEventListener('resize',size);
+const words=$('msg').querySelector('p').textContent.split(' ');
+$('msg').querySelector('p').innerHTML=words.map((w,i)=>`<span style="--d:${(1+i*.3).toFixed(1)}s">${w}</span>`).join(' ');
+const END=9+words.length*.3+1;
+let name='';try{name=decodeURIComponent(location.hash.slice(1)).replace(/-/g,' ').slice(0,30)}catch(e){}
+if(name)$('to').textContent='Для: '+name;
+size();
+const rnd=Math.random,N=9000;
+const P=[...Array(N)].map((_,i)=>{const h=Math.pow(rnd(),.6),a=rnd()*6.283,edge=rnd()<.6;return{h,a,r:edge?.82+rnd()*.22:Math.sqrt(rnd())*.85,d:rnd(),s:i%90?rnd()*1.2+.7:3.2,col:['#ff9ac6','#ffbdd8','#ffe4f0','#d9699c','#ffffff'][rnd()*5|0]}});
+const snow=[...Array(160)].map(()=>[rnd(),rnd(),rnd()]);
+const glow=document.createElement('canvas'),gx=glow.getContext('2d');
+const ease=v=>{v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)};
+const lines=[[0,'// Новогодняя ночь'],[.2,'const tree = new Pine();'],[.6,'const light = gift.open();'],[1,'await light.spiral();'],[2.2,'const dust = light.scatter();'],[3.4,'await dust.gather();'],[4.6,'tree.formFrom(dust);'],[5.6,'await dust.trace(ribbon);'],[7,'tree.tip = heart(dust);'],[7.8,'write("С Новым годом");']];
+let t0=null;
+function dot(px,py,s,col,al){x.globalAlpha=al;x.fillStyle=col;x.fillRect(px-s/2,py-s/2,s,s)}
+function draw(now){
+x.globalCompositeOperation='source-over';x.globalAlpha=1;x.fillStyle='#0b0610';x.fillRect(0,0,W,H);
+x.globalCompositeOperation='lighter';
+if(t0!==null)for(const s of snow)dot(s[0]*W,(s[1]*H+now*(.01+s[2]*.02))%H,1+s[2]*1.5,'#fff',.2+s[2]*.4);
+if(t0!==null){
+const t=(now-t0)/1000,gy=base+8;
+$('code').style.opacity=t<6.5?1:0;$('code').textContent=lines.filter(l=>t>=l[0]).map(l=>l[1]).join('\n');
+for(const p of P){
+ const tier=(p.h*8)%1,bough=.7+.3*Math.pow(tier,1.5),wave=1+.09*Math.sin(p.a*9+Math.floor(p.h*8)*2.1),rad=R*(.04+.96*p.h)*bough*wave*p.r,an=p.a+t*.18;
+ const tx=cx+rad*Math.cos(an),ty=top_+p.h*(base-top_)+rad*Math.sin(an)*.14+tier*p.r*p.r*7;
+ const sp=ease((t-.6-p.d)/1),sc=ease((t-2.2-p.d*.6)/1),g=ease((t-3.6-(1-p.h)*1.2-p.d*.4)/1.6);
+ if(!sp)continue;
+ const sa=p.d*14+t*5,sx=cx+Math.cos(sa)*R*.6*p.d*sp,sy=gy-(base-top_)*.8*p.d*sp+Math.sin(sa)*14;
+ const dx=cx+Math.cos(p.a+t)*R*1.2*p.r,dy=gy+Math.sin(p.a+t)*22*p.r;
+ const mx=sx+(dx-sx)*sc,my=sy+(dy-sy)*sc;
+ dot(mx+(tx-mx)*g,my+(ty-my)*g,p.s*1.4,p.col,(p.s>3?.9:.5+.3*Math.sin(t*3+p.a*7))*(.75+.25*Math.sin(an)));
+}
+const rib=ease((t-5.6)/1.6);
+x.lineCap='round';
+for(let i=0;i<360*rib;i++){const q=j=>{const h=.05+j/360*.95,a=h*27+t*.7,rr=R*(.07+.98*h);return[cx+rr*Math.cos(a),top_+h*(base-top_)+rr*Math.sin(a)*.2,Math.sin(a)]};
+ const A=q(i),B=q(i+1.3);if(A[2]<-.25)continue;const al=Math.min(1,.35+A[2]*.8);
+ for(const [w,col,k] of [[8,'#ff5fa8',.12],[3,'#ffb3d4',.55],[1.2,'#ffffff',.8]]){x.globalAlpha=al*k;x.strokeStyle=col;x.lineWidth=w;x.beginPath();x.moveTo(A[0],A[1]);x.lineTo(B[0],B[1]);x.stroke()}
+ if(i%4==0)dot(A[0]+Math.sin(i*7)*7,A[1]+Math.cos(i*5)*7,1.6,'#fff',.8)}
+const hs=ease((t-7)/.9)*(1+.07*Math.sin(t*4));
+if(hs>0)for(let i=0;i<700;i++){const a=i*.618*6.283,k=i%3?Math.sqrt((i%97)/97):1,s=hs*1.5*k;
+ dot(cx+16*Math.sin(a)**3*s,top_-24-(13*Math.cos(a)-5*Math.cos(2*a)-2*Math.cos(3*a)-Math.cos(4*a))*s,2,k==1?'#ffe0ee':'#ff6aab',.75)}
+// floor glow and bloom
+const fa=ease((t-4)/2);
+for(let i=0;i<700;i++){const a=i*2.4+t*.15,r=R*1.3*Math.sqrt((i%233)/233);dot(cx+r*Math.cos(a),base+14+r*Math.sin(a)*.13,1.5,'#ff9ac6',fa*.5)}
+glow.width=Math.ceil(W/5);glow.height=Math.ceil(H/5);gx.drawImage(c,0,0,glow.width,glow.height);
+x.globalAlpha=.75;x.drawImage(glow,0,0,W,H);
+x.globalCompositeOperation='source-over';x.globalAlpha=1;x.font='44px serif';x.textAlign='center';const box=(bx,by,w,h,col)=>{x.fillStyle=col;x.fillRect(bx,by,w,h)};
+box(cx-22,base+8,44,30,'#fff4f8');box(cx-26,base,52,10,'#ffffff');box(cx-4,base,8,38,'#ffc2d9');
+x.strokeStyle='#ffd3e4';x.lineWidth=3;for(const d of [-1,1]){x.beginPath();x.ellipse(cx+d*9,base-5,9,5,d*.4,0,6.283);x.stroke()}
+if(t>8)$('msg').classList.add('on');
+if(t>END){$('again').style.display='block';FW.start()}
+}
+requestAnimationFrame(draw)}
+requestAnimationFrame(draw);
+function start(){FW.stop();FW.sound();t0=performance.now()+(t0===null?500:0);$('open').classList.add('go');$('again').style.display='none';$('msg').classList.remove('on')}
+$('open').onclick=start;$('again').onclick=start;
+</script>
+<script>
+let sharedAC=null;
+function getAC(){if(!sharedAC)sharedAC=new(window.AudioContext||window.webkitAudioContext)();if(sharedAC.state==='suspended')sharedAC.resume();return sharedAC}
+(() => {
+  // Репозиторийдегі ән файлы. Табылмаса, вальс әуені ойнайды.
+  const SONGS = ['song.mp3.m4a', 'song.m4a', 'song.mp3'];
+  let n = 0, audioEl = new Audio(SONGS[0]);
+  audioEl.loop = true;
+  audioEl.volume = .7;
+  audioEl.addEventListener('error', () => {
+    if (++n < SONGS.length) {
+      audioEl.src = SONGS[n];
+      if (musicOn) audioEl.play().catch(() => {});
+    } else {
+      audioEl = null;
+      if (musicOn) { musicOn = false; startMusic(); }
+    }
+  });
+
+  const NOTE = {
+    D2: 73.42, E2: 82.41, F2: 87.31, G2: 98.00, A2: 110.00, Bb2: 116.54,
+    C3: 130.81, D3: 146.83, E3: 164.81, F3: 174.61, G3: 196.00, A3: 220.00, Bb3: 233.08,
+    C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.00, A4: 440.00, Bb4: 466.16,
+    C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, A5: 880.00, Bb5: 932.33,
+    C6: 1046.50, D6: 1174.66
+  };
+
+  const BEAT = 60 / 76; // 76 BPM, 3/4 вальс
+  const melody = [
+    'A4','C5','F5',   'E5','C5','G4',   'F4','A4','D5',   'Bb4','D5','F5',
+    'C5','F5','A5',   'G5','E5','C5',   'D5','F5','Bb5',  'C6','G5','E5'
+  ];
+  const bass = ['F2','E2','D2','Bb2','F2','C3','Bb2','C3'];
+  const chords = [
+    ['F3','A3','C4'], ['E3','G3','C4'], ['D3','F3','A3'], ['Bb2','D3','F3'],
+    ['F3','A3','C4'], ['C3','E3','G3'], ['Bb2','D3','F3'], ['C3','E3','G3']
+  ];
+
+  let musicOn = false, timer = null, nextT = 0, bar = 0, master = null, bus = null;
+
+  function makeReverb(ac, sec, decay) {
+    const rate = ac.sampleRate;
+    const len = Math.floor(rate * sec);
+    const impulse = ac.createBuffer(2, len, rate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = impulse.getChannelData(ch);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+    }
+    const conv = ac.createConvolver();
+    conv.buffer = impulse;
+    return conv;
+  }
+
+  function ensureGraph() {
+    const ac = getAC();
+    if (master) return ac;
+    master = ac.createGain();
+    master.gain.value = 0;
+    const comp = ac.createDynamicsCompressor();
+    master.connect(comp);
+    comp.connect(ac.destination);
+
+    bus = ac.createGain();
+    bus.gain.value = 1;
+    bus.connect(master);
+
+    const rev = makeReverb(ac, 3, 2.2);
+    const wet = ac.createGain();
+    wet.gain.value = .4;
+    bus.connect(rev);
+    rev.connect(wet);
+    wet.connect(master);
+    return ac;
+  }
+
+  function bell(ac, freq, time, dur, vol) {
+    const o1 = ac.createOscillator();
+    const o2 = ac.createOscillator();
+    const g = ac.createGain();
+    const g2 = ac.createGain();
+    o1.type = 'triangle'; o1.frequency.value = freq;
+    o2.type = 'sine'; o2.frequency.value = freq * 2.005;
+    g2.gain.value = .22;
+    o1.connect(g); o2.connect(g2); g2.connect(g);
+    g.connect(bus);
+    g.gain.setValueAtTime(0, time);
+    g.gain.linearRampToValueAtTime(vol, time + .015);
+    g.gain.exponentialRampToValueAtTime(.0001, time + Math.max(.5, dur * 2.4));
+    o1.start(time); o2.start(time);
+    o1.stop(time + dur * 3 + 1);
+    o2.stop(time + dur * 3 + 1);
+  }
+
+  function pad(ac, freqs, time, dur, vol) {
+    freqs.forEach((f, i) => {
+      const o = ac.createOscillator();
+      const g = ac.createGain();
+      o.type = 'sine';
+      o.frequency.value = f;
+      o.detune.value = (i - 1) * 5;
+      g.gain.setValueAtTime(0, time);
+      g.gain.linearRampToValueAtTime(vol, time + .7);
+      g.gain.linearRampToValueAtTime(0, time + dur + .9);
+      o.connect(g); g.connect(bus);
+      o.start(time); o.stop(time + dur + 1);
+    });
+  }
+
+  function bassNote(ac, freq, time, dur, vol) {
+    const o = ac.createOscillator();
+    const o2 = ac.createOscillator();
+    const g = ac.createGain();
+    const g2 = ac.createGain();
+    o.type = 'sine'; o.frequency.value = freq;
+    o2.type = 'triangle'; o2.frequency.value = freq * 2;
+    g2.gain.value = .18;
+    o.connect(g); o2.connect(g2); g2.connect(g);
+    g.connect(bus);
+    g.gain.setValueAtTime(0, time);
+    g.gain.linearRampToValueAtTime(vol, time + .04);
+    g.gain.exponentialRampToValueAtTime(.0001, time + dur * 1.6);
+    o.start(time); o2.start(time);
+    o.stop(time + dur * 2 + .5);
+    o2.stop(time + dur * 2 + .5);
+  }
+
+  function scheduleBar(ac, idx, t0) {
+    const barLen = 3 * BEAT;
+    const base = (idx % 8) * 3;
+    for (let i = 0; i < 3; i++) bell(ac, NOTE[melody[base + i]], t0 + i * BEAT, BEAT, .15);
+    bassNote(ac, NOTE[bass[idx % 8]], t0, barLen, .2);
+    pad(ac, chords[idx % 8].map(n => NOTE[n]), t0, barLen, .03);
+  }
+
+  function scheduler() {
+    if (!musicOn || audioEl) return;
+    const ac = sharedAC;
+    if (!ac) return;
+    while (nextT < ac.currentTime + .6) {
+      scheduleBar(ac, bar, nextT);
+      nextT += 3 * BEAT;
+      bar++;
+    }
+  }
+
+  function startMusic() {
+    if (musicOn) return;
+
+    if (audioEl) {
+      audioEl.play().catch(() => {});
+      musicOn = true;
+      updateBtn();
+      return;
+    }
+
+    const ac = ensureGraph();
+    musicOn = true;
+    bar = 0;
+    nextT = ac.currentTime + .15;
+    master.gain.cancelScheduledValues(ac.currentTime);
+    master.gain.setValueAtTime(0, ac.currentTime);
+    master.gain.linearRampToValueAtTime(.8, ac.currentTime + 1.2);
+    clearInterval(timer);
+    timer = setInterval(scheduler, 140);
+    scheduler();
+    updateBtn();
+  }
+
+  function stopMusic() {
+    if (!musicOn) return;
+    musicOn = false;
+    if (audioEl) {
+      audioEl.pause();
+      updateBtn();
+      return;
+    }
+    clearInterval(timer);
+    const ac = sharedAC;
+    if (master && ac) {
+      master.gain.cancelScheduledValues(ac.currentTime);
+      master.gain.linearRampToValueAtTime(0, ac.currentTime + .5);
+    }
+    updateBtn();
+  }
+
+  const btn = $('musicBtn');
+  function updateBtn() {
+    btn.classList.toggle('on', musicOn);
+    $('musicIcon').textContent = musicOn ? '🔊' : '🔇';
+    btn.setAttribute('aria-pressed', musicOn ? 'true' : 'false');
+  }
+  btn.addEventListener('click', () => { musicOn ? stopMusic() : startMusic(); });
+
+  window.startMusic = startMusic;
+  window.stopMusic = stopMusic;
+})();
+
+
+$('open').addEventListener('click',()=>{window.startMusic();$('musicBtn').style.display='block'});
+</script>
+</body>
+</html>
